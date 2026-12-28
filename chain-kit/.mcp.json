@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "evm-rpc": {
+      "type": "http",
+      "url": "https://eth-mainnet.rpc.example/${RPC_KEY}"
+    },
+    "indexer-db": {
+      "command": "npx",
+      "args": [
+        "-y", "@modelcontextprotocol/server-postgres",
+        "postgresql://readonly:${INDEXER_PG_PW}@localhost:5432/chaindata"
+      ]
+    },
+    "ledger-db": {
+      "command": "npx",
+      "args": [
+        "-y", "@modelcontextprotocol/server-postgres",
+        "postgresql://readonly:${LEDGER_PG_PW}@localhost:5432/ledger"
+      ]
+    },
+    "slack": {
+      "type": "http",
+      "url": "https://slack.com/api/mcp"
+    }
+  }
+}

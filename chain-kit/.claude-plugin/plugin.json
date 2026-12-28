@@ -1,0 +1,6 @@
+{
+  "name": "chain-kit",
+  "description": "블록체인 + 금융 백엔드(Go) 공통 플러그인. 온체인 트랜잭션/인덱싱 + 돈 정밀도/이중원장/멱등성 Skill, 컨트랙트·머니 세이프티 리뷰 서브에이전트, 시크릿 차단·Go 체크 Hook, 읽기 전용 MCP(RPC·인덱서DB·원장DB)와 Slack 알림을 묶는다.",
+  "version": "0.1.0",
+  "author": { "name": "dustin" }
+}
