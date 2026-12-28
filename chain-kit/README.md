@@ -25,6 +25,9 @@ chain-kit/
 ├── hooks/
 │   └── hooks.json                       # [Hook] 생명주기 이벤트 → 스크립트 등록
 ├── scripts/
+│   ├── _audit_lib.sh                    #   공용 감사 로깅 라이브러리(jq 비의존)
+│   ├── audit-log.sh                     #   Pre/Post: 변이·외부 호출을 JSONL로 추적
+│   ├── approval-gate.sh                 #   PreToolUse: 외부 쓰기 MCP는 사람 승인(ask)
 │   ├── secret-guard.sh                  #   PreToolUse: 키·니모닉·자격증명 차단(fail-closed)
 │   └── go-check.sh                      #   PostToolUse: gofmt·go vet(+solhint)
 ├── .mcp.json                            # [MCP] 외부 연동(전부 읽기 전용) + Slack
@@ -42,6 +45,9 @@ chain-kit/
 | `agents/money-safety-reviewer` | Subagent | 돈 안전성(정밀도·경합·멱등)을 병렬 점검, 결론만 회수 |
 | `scripts/secret-guard.sh` | Hook(Pre) | 프라이빗키·니모닉·하드코딩 자격증명을 **쓰기 전에 차단** |
 | `scripts/go-check.sh` | Hook(Post) | Go 파일 수정 후 자동 포맷·정적검사 |
+| `scripts/audit-log.sh` | Hook(Pre+Post) | 변이·외부 호출을 **감사 로그(JSONL)**로 추적 |
+| `scripts/approval-gate.sh` | Hook(Pre) | 외부로 나가는 쓰기 MCP는 **사람 승인(ask)** 강제 |
+| `scripts/_audit_lib.sh` | (공용) | 감사 로깅 함수·JSON 파싱(jq 비의존) |
 | `.mcp.json` | MCP | evm-rpc·indexer-db·ledger-db(읽기 전용) + Slack 통지 |
 
 ---
@@ -152,7 +158,29 @@ PostToolUse = 청소부 : 도구 실행 "후" / 결과 반응 / 차단 불가   
 
 ---
 
-## 7. 확장 아이디어
+## 7. 거버넌스 — 감사 로그 & 승인 게이트 (규제 환경용)
+
+자율성보다 **통제·검증**을 우선하는 "통제형 하네스" 레이어. 금융권 등 규제 환경이 요구하는 두 가지를 결정론적 Hook으로 구현했다.
+
+### 감사 로그 (audit-log.sh)
+- 변이성 도구(`Bash`/`Write`/`Edit`)와 **모든 외부 MCP 호출**을 `PreToolUse`(의도)·`PostToolUse`(완료) 양쪽에서 **append-only JSONL**로 기록한다.
+- 읽기 전용 내부 검색(`Read`/`Grep`/`Glob`)은 범위에서 제외(소음 방지).
+- `secret-guard`의 차단, `approval-gate`의 승인 요청도 같은 로그에 남아, **무엇을 시도했고 무엇이 막혔는지** 한 파일로 추적된다.
+- 기록 예:
+  ```json
+  {"ts":"2026-12-28T07:01:35Z","event":"PreToolUse","tool":"mcp__slack__post_message","decision":"ask","reason":"approval-gate","summary":"외부로 나가는 쓰기 동작이라 사람 승인이 필요합니다"}
+  {"ts":"2026-12-28T07:01:36Z","event":"PreToolUse","tool":"Write","decision":"deny","reason":"secret-guard","summary":"프라이빗키로 의심되는 64-hex 값이 포함됨"}
+  ```
+- 로그 경로: 환경변수 `CHAIN_KIT_AUDIT_LOG`로 지정, 기본값 `./.chain-kit-audit.log`. (레포에 커밋되지 않도록 `.gitignore`에 등록되어 있다.)
+
+### 사람 승인 게이트 (approval-gate.sh)
+- **읽기 MCP(조회)는 자동 통과**, **외부로 나가는 쓰기 MCP는 사람 승인**을 거친다 — "읽기 자유 / 쓰기 확인"을 문서가 아니라 코드로 강제한다.
+- 쓰기로 판단되면(`mcp__slack__*`, 또는 이름에 `post/send/create/update/delete/write/transfer/execute/approve`가 든 MCP 툴) `PreToolUse`에서 `permissionDecision: "ask"`를 반환해 사용자에게 **승인 프롬프트**를 띄운다.
+- 모델의 선의가 아니라 하네스가 게이트를 쥔다.
+
+---
+
+## 8. 확장 아이디어
 
 - **규제 강화**: PCI-DSS가 필요해지면 `secret-guard`에 카드번호(PAN) 마스킹 규칙, 전용 리뷰 Skill 추가. KYC/AML이면 거래 한도·의심거래 점검 Skill.
 - **테스트 강제**: 커밋 전 `go test ./...` 통과를 강제하려면 `Stop` 훅 추가.
