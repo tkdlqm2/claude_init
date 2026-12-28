@@ -5,7 +5,18 @@
 # 의존성이 없다고 가드를 무력화하지 않는다).
 set -uo pipefail
 
+ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+. "$ROOT/scripts/_audit_lib.sh"
+
 input=$(cat)
+tool=$(read_field "$input" tool_name)
+
+# 차단 시 감사 로그 남기고 거부(exit 2)
+_deny() {
+  echo "secret-guard: $1 — 차단" >&2
+  audit_append "PreToolUse" "${tool:-unknown}" "deny" "secret-guard" "$1"
+  exit 2
+}
 
 if command -v jq >/dev/null 2>&1; then
   payload=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.content // .tool_input.new_string // ""')
@@ -17,20 +28,17 @@ fi
 
 # 1) EVM 프라이빗키(0x + 64 hex)
 if printf '%s' "$payload" | grep -qiE '0x[a-f0-9]{64}'; then
-  echo "secret-guard: 프라이빗키로 의심되는 64-hex 값이 포함됨 — 차단" >&2
-  exit 2
+  _deny "프라이빗키로 의심되는 64-hex 값이 포함됨"
 fi
 
 # 2) 니모닉/시드 문구
 if printf '%s' "$payload" | grep -qiE 'mnemonic|seed[ _-]?phrase'; then
-  echo "secret-guard: 니모닉/시드 문구로 의심되는 내용 — 차단" >&2
-  exit 2
+  _deny "니모닉/시드 문구로 의심되는 내용"
 fi
 
 # 3) 하드코딩된 자격증명/키 할당
 if printf '%s' "$payload" | grep -qiE '(PRIVATE_KEY|SECRET|API[_-]?KEY|PASSWORD)[[:space:]]*[:=][[:space:]]*["'\''][^"'\'' ]{6,}'; then
-  echo "secret-guard: 하드코딩된 자격증명으로 의심되는 할당 — 차단(환경변수/시크릿 매니저 사용)" >&2
-  exit 2
+  _deny "하드코딩된 자격증명으로 의심되는 할당(환경변수/시크릿 매니저 사용)"
 fi
 
 exit 0
